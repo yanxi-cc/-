@@ -7,3 +7,24 @@ spring:
     data:
       redis:
         namespace: yajian:session
+  data:
+    redis:
+      connect-timeout: 1s
+      timeout: 1s
+  kafka:
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    producer:
+      acks: all
+      properties:
+        max.block.ms: 2500
+        request.timeout.ms: 2500
+        delivery.timeout.ms: 5000
+    listener:
+      ack-mode: record
+yajian:
+  cache:
+    distributed: true
+    instance-id: ${YAJIAN_INSTANCE_ID:${random.uuid}}
+    topic: yajian.shop-cache-invalidated

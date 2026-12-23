@@ -41,6 +41,8 @@ class SecurityConfiguration {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/", "/index.html", "/styles.css", "/app.js",
                                 "/api/session", "/api/shops", "/api/shops/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/actuator/metrics/yajian.shop.cache.lookups")
+                        .hasRole("MERCHANT")
                         .requestMatchers("/api/merchant/**").hasRole("MERCHANT")
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors

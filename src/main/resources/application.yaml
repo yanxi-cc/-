@@ -14,3 +14,12 @@ server:
       cookie:
         http-only: true
         same-site: lax
+management:
+  endpoints:
+    web:
+      exposure:
+        include: metrics
+yajian:
+  cache:
+    local-ttl: 15s
+    local-capacity: 10000

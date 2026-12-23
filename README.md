@@ -1,6 +1,6 @@
 # 雅鉴生活志
 
-雅鉴生活志是一款本地生活服务练习项目。当前可以浏览和搜索商家、查看店铺与优惠、登录演示账号，以及用商家账号维护自己的店铺和发布优惠券。
+雅鉴生活志是一款本地生活服务练习项目。游客可以浏览商家与优惠，店主可以维护名下店铺并发布优惠券。商家详情支持 Caffeine 和 Redis 两级缓存，店铺更新通过 Kafka 通知各应用实例清理本地缓存。
 
 ## 启动
 
@@ -10,15 +10,15 @@
 ./mvnw spring-boot:run
 ```
 
-用浏览器打开 [http://127.0.0.1:8080](http://127.0.0.1:8080)。Windows 可改用 `mvnw.cmd`。默认 `demo` 配置使用内存 H2 和应用会话，重启后会还原演示数据。
+用浏览器打开 [http://127.0.0.1:8080](http://127.0.0.1:8080)。Windows 可改用 `mvnw.cmd`。默认 `demo` 配置使用内存 H2、Caffeine 和应用会话，重启后会还原演示数据。
 
-需要保留数据或验证 MySQL、Redis 时，用下面的命令启动 Docker Compose。
+需要保留数据或体验完整缓存链路时，用下面的命令启动 Docker Compose。
 
 ```sh
 docker compose up --build
 ```
 
-Compose 在同一个地址提供应用。MySQL 8.4 保存业务数据，Redis 7.4 保存 Web 会话。Flyway 自动创建表并加载演示数据。MySQL 和 Redis 端口只在 Compose 网络内开放，Web 端口只绑定到本机。可以用 `docker compose down` 停掉服务，数据卷会保留。
+Compose 在同一个地址提供应用。MySQL 8.4 保存业务数据及待发布的缓存失效事件，Redis 7.4 保存共享缓存和 Web 会话，Kafka 3.9 广播失效事件。Flyway 自动创建表并加载演示数据。中间件端口只在 Compose 网络内开放，Web 端口只绑定到本机。可以用 `docker compose --profile cache-demo down` 停掉服务，数据卷会保留。
 
 ## 演示路径
 
@@ -53,10 +53,25 @@ curl -sS http://127.0.0.1:8080/api/shops/1
 ./mvnw test
 ```
 
-测试通过真实 HTTP 请求验证查询、登录和退出、跨店授权、输入校验和优惠券重复发布。页面和 API 由同一个 Spring Boot 服务提供。认证使用 Spring Security，持久层使用 Spring JDBC 和 Flyway。
+测试通过真实 HTTP 请求验证查询、登录和退出、跨店授权、输入校验和优惠券重复发布，并检查 Caffeine 命中、布隆过滤器和空值缓存。页面和 API 由同一个 Spring Boot 服务提供。认证使用 Spring Security，持久层使用 Spring JDBC 和 Flyway。
+
+## 商家详情缓存及同步
+
+- 查询先查 Caffeine。未命中时，布隆过滤器对启动时已分配的 ID 排除确定不存在的记录，再依次查 Redis 和 MySQL。高于启动快照最大值的 ID 会继续查询，以支持新增的自增 ID。不存在的查询结果也会缓存。
+- Caffeine 默认最多保留一万条，写入后 15 秒到期。Redis 正常数据保留 5 分钟并加 0 至 60 秒偏移，空值保留 30 秒。缓存仅包含商户资料，优惠券列表和账号权限仍按请求单独查询。
+- 修改商家资料时，MySQL 在同一个事务中递增店铺版本并写入待发记录。提交后立即清缓存，后台在收到 Kafka 确认后才删除待发记录。各实例使用独立消费组接收事件，Redis 操作报错时会重试。集群中手动指定 `YAJIAN_INSTANCE_ID` 时，每个实例使用不同的值。
+- Redis Lua 按版本清理缓存，并拒绝版本落后的回填。重复或乱序通知只会清理比已知版本旧的缓存。同步完成前存在短暂的旧值窗口，Redis 和 Caffeine 的 TTL 为过期数据提供兜底。
+
+用两实例模式验证同步。
+
+```sh
+docker compose --profile cache-demo up --build
+```
+
+先在 [实例 B](http://127.0.0.1:8081) 查看林间咖啡，接着在 [实例 A](http://127.0.0.1:8080) 用店主账号修改营业时间。刷新实例 B 后即可验证变化。使用店主会话可以读取 `/actuator/metrics/yajian.shop.cache.lookups?tag=source:caffeine`。把 `caffeine` 替换为 `redis`、`database`、`bloom` 或 `redis_error` 查看其他计数。
 
 ## 开发范围
 
-当前交付的是基础业务，包括优惠券的发布与展示。后续计划实现 Caffeine 与 Redis 多级缓存、Kafka 缓存失效和秒杀落单，以及 LangChain4j 客服与到店预约。演示用账号和数据适用于本机环境。
+当前已交付基础业务、多级缓存和缓存同步。后续计划实现 Redis + Lua 秒杀和 Kafka 异步落单，以及 LangChain4j 客服与到店预约。演示用账号和数据适用于本机环境。
 
 业务主题参考黑马点评 Redis 实战课程与社区项目，本项目的页面、代码和演示数据独立实现。 [课程](https://www.bilibili.com/video/BV1cr4y1671t) · [社区参考仓库](https://github.com/haopengmai/dianping)

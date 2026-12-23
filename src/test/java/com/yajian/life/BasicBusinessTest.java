@@ -2,6 +2,7 @@ package com.yajian.life;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.net.CookieManager;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -24,6 +26,12 @@ class BasicBusinessTest {
     private int port;
     @Autowired
     private ObjectMapper mapper;
+    @Autowired
+    private ShopLookup shopLookup;
+    @Autowired
+    private MeterRegistry meters;
+    @Autowired
+    private JdbcClient jdbc;
 
     @Test
     void visitorsCanBrowseSearchAndReadVouchers() throws Exception {
@@ -65,6 +73,7 @@ class BasicBusinessTest {
             assertThat(json(merchant.get("/api/shops/1")).path("canManage").asBoolean()).isTrue();
             assertThat(json(merchant.get("/api/shops/2")).path("canManage").asBoolean()).isFalse();
             assertThat(merchant.write("PUT", "/api/merchant/shops/2", shopUpdate()).statusCode()).isEqualTo(403);
+            assertThat(publicReader.get("/api/shops/1").statusCode()).isEqualTo(200);
             assertThat(merchant.write("PUT", "/api/merchant/shops/1", shopUpdate()).statusCode()).isEqualTo(200);
             assertThat(json(publicReader.get("/api/shops/1")).at("/shop/businessHours").asText())
                     .isEqualTo("10:00–20:00");
@@ -85,6 +94,45 @@ class BasicBusinessTest {
             assertThat(json(publicReader.get("/api/shops/1")).path("vouchers"))
                     .filteredOn(item -> item.path("title").asText().equals(title)).hasSize(1);
         }
+    }
+
+    @Test
+    void shopDetailsUseLocalCacheBloomAndNegativeCaching() throws Exception {
+        long newId = 200_000L;
+        try (Browser browser = new Browser()) {
+            double hits = lookupCount("caffeine");
+            assertThat(browser.get("/api/shops/4").statusCode()).isEqualTo(200);
+            assertThat(browser.get("/api/shops/4").statusCode()).isEqualTo(200);
+            assertThat(lookupCount("caffeine")).isGreaterThan(hits);
+            jdbc.sql("""
+                    INSERT INTO shop (id, merchant_id, name, category, address, business_hours, description)
+                    VALUES (:id, 2, '临时验证门店', '咖啡茶饮', '测试街', '全天', '缓存验收')
+                    """).param("id", newId).update();
+            try {
+                // New auto-increment IDs can be queried immediately beyond the Bloom snapshot.
+                assertThat(browser.get("/api/shops/" + newId).statusCode()).isEqualTo(200);
+                shopLookup.loadShopIds();
+                double bloom = lookupCount("bloom");
+                double database = lookupCount("database");
+                assertThat(browser.get("/api/shops/175").statusCode()).isEqualTo(404);
+                assertThat(lookupCount("bloom")).isEqualTo(bloom + 1);
+                assertThat(lookupCount("database")).isEqualTo(database);
+
+                assertThat(browser.get("/api/shops/400000").statusCode()).isEqualTo(404);
+                double lookupsAfterMiss = lookupCount("database");
+                double hitsAfterMiss = lookupCount("caffeine");
+                assertThat(browser.get("/api/shops/400000").statusCode()).isEqualTo(404);
+                assertThat(lookupCount("database")).isEqualTo(lookupsAfterMiss);
+                assertThat(lookupCount("caffeine")).isEqualTo(hitsAfterMiss + 1);
+            } finally {
+                jdbc.sql("DELETE FROM shop WHERE id = :id").param("id", newId).update();
+                shopLookup.loadShopIds();
+            }
+        }
+    }
+
+    private double lookupCount(String source) {
+        return meters.counter("yajian.shop.cache.lookups", "source", source).count();
     }
 
     private static Map<String, String> shopUpdate() {

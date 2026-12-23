@@ -21,14 +21,18 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 class ShopService {
-    private static final String SHOP_FIELDS = "id, name, category, address, business_hours, description";
+    static final String SHOP_FIELDS = "id, name, category, address, business_hours, description";
     private static final String VOUCHER_FIELDS =
             "id, shop_id, title, discount_cents, minimum_spend_cents, stock, starts_at, ends_at";
     private static final int PAGE_SIZE = 12;
     private final JdbcClient jdbc;
+    private final ShopLookup lookup;
+    private final ShopCacheChanges cacheChanges;
 
-    ShopService(JdbcClient jdbc) {
+    ShopService(JdbcClient jdbc, ShopLookup lookup, ShopCacheChanges cacheChanges) {
         this.jdbc = jdbc;
+        this.lookup = lookup;
+        this.cacheChanges = cacheChanges;
     }
 
     ShopPage list(String keyword, String category, int page) {
@@ -61,7 +65,7 @@ class ShopService {
         int count = jdbc.sql("""
                 UPDATE shop
                 SET name = :name, category = :category, address = :address,
-                    business_hours = :businessHours, description = :description
+                    business_hours = :businessHours, description = :description, cache_version = cache_version + 1
                 WHERE id = :id AND merchant_id = (SELECT id FROM app_user WHERE username = :username)
                 """)
                 .param("name", request.name().strip()).param("category", request.category())
@@ -70,8 +74,11 @@ class ShopService {
                 .update();
         if (count == 0) {
             requireOwner(id, username);
+            return currentShop(id).shop();
         }
-        return shop(id);
+        ShopLookup.Snapshot updated = currentShop(id);
+        cacheChanges.record(new ShopCacheChange(id, updated.version()));
+        return updated.shop();
     }
 
     @Transactional
@@ -112,9 +119,19 @@ class ShopService {
     }
 
     private Shop shop(long id) {
-        return jdbc.sql("SELECT " + SHOP_FIELDS + " FROM shop WHERE id = :id")
-                .param("id", id).query(Shop.class).optional()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "商家不存在"));
+        Shop result = lookup.find(id);
+        if (result == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "商家不存在");
+        }
+        return result;
+    }
+
+    private ShopLookup.Snapshot currentShop(long id) {
+        ShopLookup.Snapshot result = lookup.readDatabase(id);
+        if (result.shop() == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "商家不存在");
+        }
+        return result;
     }
 
     private boolean ownsShop(long id, String username) {
@@ -126,7 +143,7 @@ class ShopService {
 
     private void requireOwner(long id, String username) {
         if (!ownsShop(id, username)) {
-            shop(id);
+            currentShop(id);
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只能管理自己名下的商家");
         }
     }
