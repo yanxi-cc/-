@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f0e8">
+    <title>雅鉴生活志</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script defer src="/app.js"></script>
+</head>
+<body>
+    <header class="masthead shell">
+        <a href="/" class="brand">雅鉴<span>生活志</span></a>
+        <div class="account">
+            <span id="signed-in-as" hidden></span>
+            <button id="open-login" class="quiet-button" type="button">登录</button>
+            <button id="logout" class="quiet-button" type="button" hidden>退出</button>
+        </div>
+    </header>
+
+    <main class="shell">
+        <section class="intro">
+            <h1>街巷里的好店</h1>
+            <form id="search" class="search">
+                <label class="sr-only" for="keyword">商家或地址</label>
+                <input id="keyword" name="keyword" type="search" maxlength="80" placeholder="搜索商家或地址">
+                <button type="submit">搜索</button>
+            </form>
+        </section>
+
+        <p id="notice" class="notice" role="status" hidden></p>
+        <div class="workspace">
+            <section class="directory" aria-label="商家列表">
+                <nav id="filters" class="filters" aria-label="商家分类">
+                    <button type="button" data-category="" aria-pressed="true">全部</button>
+                    <button type="button" data-category="咖啡茶饮" aria-pressed="false">咖啡茶饮</button>
+                    <button type="button" data-category="餐厅小馆" aria-pressed="false">餐厅小馆</button>
+                    <button type="button" data-category="城市休闲" aria-pressed="false">城市休闲</button>
+                </nav>
+                <div id="shops" class="shop-list" aria-live="polite"></div>
+                <nav id="pagination" class="pagination" aria-label="翻页" hidden>
+                    <button id="previous" class="quiet-button" type="button">上一页</button>
+                    <button id="next" class="quiet-button" type="button">下一页</button>
+                </nav>
+            </section>
+
+            <section id="detail" class="detail" aria-label="商家详情">
+                <p id="empty-detail" class="muted">选择一家商户查看营业信息和优惠券。</p>
+                <article id="shop-detail" hidden>
+                    <header class="detail-header">
+                        <p id="detail-category" class="category"></p>
+                        <h2 id="detail-name" tabindex="-1"></h2>
+                        <p id="detail-description" class="description"></p>
+                        <dl class="info">
+                            <div><dt>地址</dt><dd id="detail-address"></dd></div>
+                            <div><dt>营业时间</dt><dd id="detail-hours"></dd></div>
+                        </dl>
+                    </header>
+                    <section class="detail-section">
+                        <h3>到店优惠</h3>
+                        <div id="vouchers" class="vouchers"></div>
+                    </section>
+                    <section id="merchant-tools" class="detail-section merchant-tools" hidden>
+                        <h3>商家管理</h3>
+                        <details id="update-panel">
+                            <summary>编辑店铺信息</summary>
+                            <form id="update-shop" class="stack">
+                                <label>店铺名称 <input name="name" required maxlength="80"></label>
+                                <label>分类
+                                    <select name="category">
+                                        <option>咖啡茶饮</option><option>餐厅小馆</option><option>城市休闲</option>
+                                    </select>
+                                </label>
+                                <label>地址 <input name="address" required maxlength="150"></label>
+                                <label>营业时间 <input name="businessHours" required maxlength="80"></label>
+                                <label>店铺简介 <textarea name="description" required maxlength="500" rows="3"></textarea></label>
+                                <p class="form-error" role="alert" hidden></p>
+                                <button type="submit">保存店铺</button>
+                            </form>
+                        </details>
+                        <details id="voucher-panel">
+                            <summary>发布优惠券</summary>
+                            <form id="publish-voucher" class="stack">
+                                <label>优惠券名称 <input name="title" required maxlength="80"></label>
+                                <div class="form-grid">
+                                    <label>消费门槛（元） <input name="minimum" type="number" min="0.02" max="10000" step="0.01" required></label>
+                                    <label>立减金额（元） <input name="discount" type="number" min="0.01" max="10000" step="0.01" required></label>
+                                </div>
+                                <label>发行数量 <input name="stock" type="number" min="1" max="100000" step="1" required></label>
+                                <div class="form-grid">
+                                    <label>生效时间 <input name="startsAt" type="datetime-local" required></label>
+                                    <label>截止时间 <input name="endsAt" type="datetime-local" required></label>
+                                </div>
+                                <p class="form-error" role="alert" hidden></p>
+                                <button type="submit">发布优惠券</button>
+                            </form>
+                        </details>
+                    </section>
+                </article>
+            </section>
+        </div>
+    </main>
+
+    <dialog id="login-dialog">
+        <div class="dialog-header">
+            <h2>登录雅鉴生活志</h2>
+            <button id="close-login" class="quiet-button" type="button">关闭</button>
+        </div>
+        <form id="login" class="stack">
+            <label>账号 <input name="username" autocomplete="username" required maxlength="50"></label>
+            <label>密码 <input name="password" type="password" autocomplete="current-password" required maxlength="72"></label>
+            <p class="hint">本地演示账号 <code>visitor</code> 或 <code>merchant</code>，密码 <code>yajian-demo</code>。</p>
+            <p class="form-error" role="alert" hidden></p>
+            <button type="submit">登录</button>
+        </form>
+    </dialog>
+</body>
+</html>

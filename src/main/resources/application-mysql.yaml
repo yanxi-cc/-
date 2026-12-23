@@ -1,0 +1,9 @@
+spring:
+  datasource:
+    url: ${YAJIAN_DB_URL:jdbc:mysql://127.0.0.1:3306/yajian?connectionTimeZone=UTC}
+    username: ${YAJIAN_DB_USER:yajian}
+    password: ${YAJIAN_DB_PASSWORD}
+  session:
+    data:
+      redis:
+        namespace: yajian:session
