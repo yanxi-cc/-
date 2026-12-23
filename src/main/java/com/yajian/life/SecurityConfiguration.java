@@ -7,7 +7,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -25,11 +24,11 @@ class SecurityConfiguration {
     @Bean
     UserDetailsService users(JdbcClient jdbc) {
         return username -> jdbc.sql("""
-                SELECT username, password_hash, role FROM app_user WHERE username = :username
+                SELECT id, username, password_hash, role FROM app_user WHERE username = :username
                 """)
                 .param("username", username)
-                .query((row, number) -> User.withUsername(row.getString("username"))
-                        .password(row.getString("password_hash")).roles(row.getString("role")).build())
+                .query((row, number) -> new AccountPrincipal(row.getLong("id"), row.getString("username"),
+                        row.getString("password_hash"), row.getString("role")))
                 .optional()
                 .orElseThrow(() -> new UsernameNotFoundException("Unknown account"));
     }
@@ -43,6 +42,8 @@ class SecurityConfiguration {
                                 "/api/session", "/api/shops", "/api/shops/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/metrics/yajian.shop.cache.lookups")
                         .hasRole("MERCHANT")
+                        .requestMatchers(HttpMethod.POST, "/api/vouchers/*/seckill").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/orders/*").authenticated()
                         .requestMatchers("/api/merchant/**").hasRole("MERCHANT")
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors

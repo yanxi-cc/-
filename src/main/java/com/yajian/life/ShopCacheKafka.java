@@ -20,11 +20,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.util.backoff.FixedBackOff;
 
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
@@ -35,12 +33,6 @@ class ShopCacheKafkaConfiguration {
         return TopicBuilder.name(topic).partitions(1).replicas(1).build();
     }
 
-    @Bean
-    DefaultErrorHandler shopCacheRetryHandler() {
-        var handler = new DefaultErrorHandler(new FixedBackOff(1000, FixedBackOff.UNLIMITED_ATTEMPTS));
-        handler.addNotRetryableExceptions(JsonProcessingException.class, IllegalArgumentException.class);
-        return handler;
-    }
 }
 
 @Component

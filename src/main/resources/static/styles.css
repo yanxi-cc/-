@@ -65,6 +65,12 @@ dd { overflow-wrap: anywhere; }
 .voucher strong { overflow-wrap: anywhere; }
 .voucher span { color: var(--red); font-weight: 650; }
 .voucher small { grid-column: 1 / -1; color: var(--muted); line-height: 1.6; }
+.voucher .seckill-button { grid-column: 1 / -1; justify-self: start; margin-top: 4px; }
+.order-tracker { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; margin: -42px 0 32px; }
+.order-tracker h2 { font-size: 17px; }
+.order-tracker p { margin: 5px 0; }
+.order-tracker code { color: var(--muted); overflow-wrap: anywhere; }
+.order-tracker button { flex-shrink: 0; }
 .merchant-tools details { border: 1px solid var(--line); border-radius: 7px; margin-top: 8px; padding: 10px 13px; }
 summary { color: var(--green); font-weight: 650; cursor: pointer; }
 .stack { display: grid; gap: 12px; padding-top: 14px; }

@@ -6,10 +6,11 @@ const loginDialog = $("#login-dialog");
 const loginForm = $("#login");
 const updateForm = $("#update-shop");
 const voucherForm = $("#publish-voucher");
-const state = { session: null, category: "", keyword: "", page: 0, shopId: null };
+const state = { session: null, category: "", keyword: "", page: 0, shopId: null, orderId: null };
 
 let listVersion = 0;
 let detailVersion = 0;
+let orderVersion = 0;
 
 async function api(path, options = {}) {
     const { method = "GET", payload } = options;
@@ -27,7 +28,7 @@ async function api(path, options = {}) {
     const response = await fetch(path, { method, headers, body, cache: "no-store" });
     if (!response.ok) {
         const problem = await response.json().catch(() => ({}));
-        const messages = { 400: "请检查输入内容。", 401: "请检查账号和密码，或重新登录。", 403: "当前会话或账号没有此操作权限。", 404: "商家不存在。" };
+        const messages = { 400: "请检查输入内容。", 401: "请检查账号和密码，或重新登录。", 403: "当前会话或账号没有此操作权限。", 404: "该记录不存在。" };
         throw new Error(problem.detail || messages[response.status] || "服务暂时不可用，请重试。");
     }
     if (response.status !== 204) return response.json();
@@ -48,6 +49,7 @@ async function refreshSession() {
     signedInAs.hidden = !account;
     $("#logout").hidden = !account;
     $("#open-login").hidden = Boolean(account);
+    restoreOrder();
 }
 
 function element(tag, text, className) {
@@ -100,7 +102,94 @@ function renderVoucher(voucher) {
         element("small", "满 ¥" + money.format(voucher.minimumSpendCents / 100) + " 可用 · " + availability),
         element("small", date.format(new Date(voucher.startsAt)) + " 至 " + date.format(new Date(voucher.endsAt)))
     );
+    if (state.session?.seckillEnabled) {
+        const disabled = voucher.stock <= 0;
+        const label = disabled ? "已抢完" : state.session.account ? "立即抢券" : "登录后抢券";
+        const button = element("button", label, "quiet-button seckill-button");
+        button.type = "button";
+        button.disabled = disabled;
+        button.addEventListener("click", () => startOrder(voucher.id, button));
+        card.append(button);
+    }
     return card;
+}
+
+function orderStorageKey() {
+    return "yajian.latest-order." + state.session.account.username;
+}
+
+function restoreOrder() {
+    ++orderVersion;
+    state.orderId = null;
+    $("#order-tracker").hidden = true;
+    if (!state.session.seckillEnabled || !state.session.account) return;
+    const previous = sessionStorage.getItem(orderStorageKey());
+    if (previous) {
+        showOrder({ orderId: previous, status: "PENDING" });
+        pollOrder().catch((error) => { $("#order-status").textContent = error.message; });
+    }
+}
+
+function showOrder(order) {
+    const reasons = {
+        ALREADY_ORDERED: "该优惠券已下过一单",
+        STOCK_EXHAUSTED: "优惠券库存已抢完",
+        OUTSIDE_WINDOW: "下单时间不在活动有效期内"
+    };
+    const messages = {
+        PENDING: "已提交，等待生成订单",
+        CREATED: "下单成功",
+        REJECTED: "下单失败 · " + (reasons[order.reason] || "请查看活动状态")
+    };
+    state.orderId = order.orderId;
+    $("#order-id").textContent = order.orderId;
+    $("#order-status").textContent = messages[order.status];
+    $("#order-tracker").hidden = false;
+}
+
+async function pollOrder() {
+    const id = state.orderId;
+    const version = ++orderVersion;
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+        if (version !== orderVersion) return;
+        let order;
+        try {
+            order = await api("/api/orders/" + encodeURIComponent(id));
+        } catch (error) {
+            if (version !== orderVersion) return;
+            throw error;
+        }
+        if (version !== orderVersion) return;
+        showOrder(order);
+        if (order.status !== "PENDING") {
+            if (order.status === "CREATED" && state.shopId !== null) await selectShop(state.shopId);
+            return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    if (version === orderVersion) $("#order-status").textContent = "订单仍在处理，可以稍后刷新";
+}
+
+async function startOrder(voucherId, button) {
+    if (!state.session.account) {
+        setFormError(loginForm, "");
+        loginDialog.showModal();
+        return;
+    }
+    const account = state.session.account.username;
+    button.disabled = true;
+    try {
+        const order = await api("/api/vouchers/" + voucherId + "/seckill", { method: "POST" });
+        if (state.session?.account?.username !== account) return;
+        sessionStorage.setItem(orderStorageKey(), order.orderId);
+        showOrder(order);
+        $("#order-tracker").scrollIntoView({ block: "nearest" });
+        if (order.status === "PENDING") await pollOrder();
+    } catch (error) {
+        notify(error.message, true);
+    } finally {
+        button.disabled = false;
+    }
 }
 
 async function selectShop(id, { focus = false } = {}) {
@@ -207,6 +296,7 @@ $("#open-login").addEventListener("click", () => {
     loginDialog.showModal();
 });
 $("#close-login").addEventListener("click", () => loginDialog.close());
+$("#refresh-order").addEventListener("click", () => run(pollOrder));
 loginForm.addEventListener("submit", (event) => withForm(event, async (data) => {
     if (!state.session) await refreshSession();
     await api("/api/session", { method: "POST", payload: new URLSearchParams(data) });
@@ -265,5 +355,5 @@ voucherForm.addEventListener("submit", (event) => withForm(event, async (data) =
 run(async () => {
     await loadShops();
     await refreshSession();
-    if (state.session.account && state.shopId !== null) await selectShop(state.shopId);
+    if ((state.session.account || state.session.seckillEnabled) && state.shopId !== null) await selectShop(state.shopId);
 });
